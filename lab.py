@@ -1,0 +1,167 @@
+"""GTK 4 controller. Only the worker thread talks to Stick Man."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+import gi
+gi.require_version('Gtk', '4.0')
+gi.require_version('Gdk', '4.0')
+from gi.repository import Gdk, GLib, Gtk
+
+from forest import Plot
+from studio import preview, session
+
+
+def render(target, plot, yaw, frame):
+    ops = plot.operations()
+    if not ops:
+        raise ValueError('Add at least one tree or tuft.')
+    with TemporaryDirectory() as scratch:
+        with session(Path.cwd() if target else scratch) as call:
+            path = target or 'draft.stick.json'
+            if not target:
+                call('model_new', path=path)
+            png, revision = preview(call, path, ops, yaw, frame)
+            return png, (target, revision, ops)
+
+
+def apply(draft):
+    target, revision, ops = draft
+    with session(Path.cwd()) as call:
+        if target:
+            call('model_edit', path=target, operations=ops, expected_revision=revision,
+                 mutation_id=str(uuid4()))
+            return 'Added to the stage. Save in Stick Man to keep the changes.'
+        name = f'grove-{uuid4().hex[:8]}.stick.json'
+        call('model_new', path=name, operations=ops)
+        return f'Saved {Path.cwd() / name}'
+
+
+def discover():
+    with session(Path.cwd()) as call:
+        return call('sessions')['models']
+
+
+class Lab(Gtk.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title='Forest Generation Lab',
+                         default_width=1080, default_height=740)
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.draft = None
+        self.paths = [None]
+        layout = Gtk.Box(spacing=18)
+        for edge in ('top', 'bottom', 'start', 'end'):
+            getattr(layout, 'set_margin_' + edge)(18)
+        self.set_child(layout)
+        self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        layout.append(self.panel)
+        self.inputs = {}
+
+        def heading(label):
+            title = Gtk.Label(label=label, xalign=0)
+            title.add_css_class('heading')
+            self.panel.append(title)
+
+        def number(key, label, low, high, step, value):
+            row = Gtk.Box(spacing=10)
+            row.append(Gtk.Label(label=label, hexpand=True, xalign=0))
+            spin = Gtk.SpinButton.new_with_range(low, high, step)
+            if step < 1:
+                spin.set_digits(2)
+            spin.set_value(value)
+            spin.connect('value-changed', self.changed)
+            row.append(spin)
+            self.panel.append(row)
+            self.inputs[key] = spin
+
+        heading('Canopy')
+        self.species = Gtk.DropDown.new_from_strings(['Mixed grove', 'Pine', 'Oak'])
+        self.species.connect('notify::selected', self.changed)
+        self.panel.append(self.species)
+        number('trees', 'Trees', 0, 16, 1, 4)
+        number('height', 'Tree height (m)', 2, 10, .25, 5)
+        heading('Ground cover')
+        number('grass', 'Grass tufts', 0, 128, 1, 40)
+        number('blade', 'Grass height (m)', .1, 1.5, .05, .65)
+        heading('Scene')
+        number('seed', 'Seed', 0, 999999, 1, 42)
+        number('wind', 'Wind strength', 0, 1, .05, .5)
+        number('frame', 'Preview frame', 1, 97, 1, 1)
+        number('yaw', 'View angle (°)', -180, 180, 5, 28)
+        heading('Destination')
+        self.target = Gtk.DropDown.new_from_strings(['New project'])
+        self.target.connect('notify::selected', self.changed)
+        self.panel.append(self.target)
+        scan = Gtk.Button(label='Find shared stages')
+        scan.connect('clicked', lambda _: self.job(discover, self.stages))
+        self.panel.append(scan)
+        self.show_button = Gtk.Button(label='Preview in Stick Man')
+        self.show_button.connect('clicked', self.show_draft)
+        self.panel.append(self.show_button)
+        self.commit = Gtk.Button(label='Save new project', sensitive=False)
+        self.commit.add_css_class('suggested-action')
+        self.commit.connect('clicked', lambda _: self.job(lambda: apply(self.draft), self.saved))
+        self.panel.append(self.commit)
+        view = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True)
+        layout.append(view)
+        self.image = Gtk.Picture(vexpand=True, can_shrink=True)
+        view.append(self.image)
+        self.status = Gtk.Label(wrap=True, max_width_chars=70, selectable=True)
+        view.append(self.status)
+        self.show_draft()
+
+    def changed(self, *_):
+        self.draft = None
+        self.commit.set_sensitive(False)
+        self.commit.set_label('Add to stage' if self.target.get_selected() else 'Save new project')
+        self.status.set_text('Preview to review your changes before applying.')
+
+    def stages(self, models):
+        self.paths = [None] + [m['path'] for m in models]
+        labels = ['New project'] + [m['path'][:24] for m in models]
+        self.target.set_model(Gtk.StringList.new(labels))
+        self.target.set_selected(0)
+        self.changed()
+        self.status.set_text(f'{len(models)} shared stages found. Choose a destination and preview.')
+
+    def job(self, work, done):
+        self.panel.set_sensitive(False)
+        self.status.set_text('Working with Stick Man…')
+
+        def finish(future):
+            self.panel.set_sensitive(True)
+            try:
+                done(future.result())
+            except Exception as error:
+                self.changed()
+                self.status.set_text(str(error))
+
+        self.pool.submit(work).add_done_callback(lambda future: GLib.idle_add(finish, future))
+
+    def show_draft(self, *_):
+        values = {k: v.get_value_as_int() if v.get_digits() == 0 else v.get_value()
+                  for k, v in self.inputs.items()}
+        frame, yaw = values.pop('frame'), values.pop('yaw')
+        plot = Plot(species=self.species.get_selected(), **values)
+        target = self.paths[self.target.get_selected()]
+        self.job(lambda: render(target, plot, yaw, frame), self.ready)
+
+    def ready(self, result):
+        png, self.draft = result
+        self.image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(png)))
+        self.commit.set_sensitive(True)
+        ops = self.draft[2]
+        points = sum(op['op'] == 'add_point' for op in ops)
+        groups = sum(op['op'] == 'create_group' for op in ops)
+        self.status.set_text(f'Proposed planting   ·   {groups} plants   ·   {points:,} points')
+
+    def saved(self, message):
+        self.changed()
+        self.status.set_text(message)
+
+
+if __name__ == '__main__':
+    app = Gtk.Application(application_id='org.forestlab.Editor')
+    app.connect('activate', lambda app: Lab(app).present())
+    app.run()
