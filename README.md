@@ -12,6 +12,30 @@ to try it without building the lab. Scrub frames 1–97 to see the wind.
 The scene contains five pines, four oaks and 64 tufts of grass, using
 3,937 points and 3,864 branches.
 
+## Spacing and terrain
+
+![Nine trees rooted on raised ground](examples/hillside.png)
+
+[Open the hillside project](examples/hillside.stick.json). This uses Woodland,
+seed 42, nine trees, 64 tufts, 3.5 m minimum spacing, 1 m relief and wind 0.5.
+
+- **Min. spacing** sets a horizontal trunk separation in meters. Wider
+  crowns can require more space. The planner estimates a pine radius at
+  24% of height and an oak radius at 38%. Individual branches can overlap.
+  The first trunk is at the origin. Adding trees keeps existing trunks in
+  place. Zero restores the old jittered grid.
+- **Relief** controls hill height. Zero omits the terrain. Each patch is
+  a flattened ellipsoid. The highest overlapping surface at each location
+  sets the resting elevation of trunks, root tips and grass. The seams
+  remain visible. Editing the terrain later does not move the plants.
+- **Groups** let you move a whole tree or grass tuft by its base.
+  The static Terrain group contains all the ground patches. Larger scenes
+  also have Planting parent groups created by Stick Man's project imports.
+
+The [site planner](site.zig) runs in Zig. The editor starts with 3.5 m
+spacing and 1 m relief. The Python API and benchmark default both controls
+to zero to reproduce earlier scenes.
+
 ## Choose a level of detail
 
 - **Classic** keeps the original simplified crowns and rigid sway.
@@ -76,8 +100,10 @@ Existing stage objects are not considered when spacing new plants.
   previews proposed operations in a worker thread. The app checks the
   revision before applying a live edit.
 
-Stick Man 0.6.0 supports up to 4,096 skeleton points. Leave room for
-existing geometry. The editor accepts up to 16 trees and 128 tufts
+Stick Man 0.6.0 limits the animation skeleton to 4,096 joints.
+For these plantings, count every point and every group, including import
+parents. The editor conservatively uses the same rule for existing stage
+objects, which can overestimate the cost of ungrouped geometry. The editor accepts up to 16 trees and 128 tufts
 subject to that budget. These are stylized models with procedural wind.
 Growth animation and procedural re-editing of previously planted groups
 are future work.

@@ -1,4 +1,6 @@
 import json
+from itertools import combinations
+from math import hypot, sqrt
 import os
 import shutil
 import unittest
@@ -75,7 +77,7 @@ class ForestTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which(os.getenv('STICK_MAN', 'stick-man')), 'requires Stick Man')
     def test_prepared_projects(self):
-        plot = Plot(trees=2, grass=2, detail=1, wind=.5)
+        plot = Plot(trees=2, grass=2, detail=1, wind=.5, spacing=3.5, relief=1)
         scene = Planting(plot.operations())
         with TemporaryDirectory() as folder, session(folder) as call:
             path = 'trees.stick.json'
@@ -88,10 +90,60 @@ class ForestTests(unittest.TestCase):
             model = json.loads((Path(folder) / path).read_bytes())
             self.assertEqual(len(model['points']), scene.points)
             self.assertEqual(len(model['animation']['tracks']), 21)
+            hierarchy = model['animation']['hierarchy']
+            groups = hierarchy['groups']
+            self.assertEqual(len(groups) + scene.points, scene.joints)
+            ground = next(g for g in groups if g['name'] == 'Terrain')
+            members = [m for m in hierarchy['members'] if m['link'].get('parent') == ground['id']]
+            self.assertEqual(len(members), len(scene.operations[-1]['points']))
+            animated = {k['group'] for k in hierarchy['keys']}
+            self.assertEqual({g['name'] for g in groups if g['id'] in animated},
+                             {'Pine 1', 'Oak 2', 'Grass 3', 'Grass 4'})
             self.assertEqual(png, call('model_preview', path=path, frame=25,
                                        view=dict(fit=True, yaw=28, pitch=17)))
             with self.assertRaisesRegex(ValueError, '4,096'):
-                preview(call, path, [], 28, 1, added_points=4096)
+                preview(call, path, [], 28, 1, added_joints=4096)
+
+    def test_spacing(self):
+        for seed in (0, 42, 1933):
+            def roots(n):
+                ops = Plot(seed=seed, trees=n, spacing=4.5, grass=0).operations()
+                return [op['pivot'] for op in ops if op['op'] == 'create_group']
+
+            trees = roots(16)
+            self.assertEqual(trees[:7], roots(7))
+            for (x, _, z), (u, _, v) in combinations(trees, 2):
+                self.assertGreaterEqual(hypot(x-u, z-v), 4.5)
+
+    def test_terrain_budget(self):
+        plot = Plot(detail=1, wind=.5, spacing=3.5, relief=1)
+        scene = Planting(plot.operations())
+        self.assertEqual(scene.joints, scene.points + scene.groups + len(list(scene.chunks())))
+        self.assertLessEqual(scene.joints, 4096)
+        with self.assertRaisesRegex(ValueError, '4,096'):
+            Planting(Plot(detail=1, wind=.5, spacing=3.5, relief=1, grass=65).operations())
+
+    def test_ground_contact(self):
+        ops = Plot(trees=4, grass=12, spacing=3.5, relief=1, detail=1, wind=.5).operations()
+        points = {'@'+op['as']: op for op in ops if op['op'] == 'add_point'}
+        groups = [op for op in ops if op['op'] == 'create_group']
+        terrain = groups.pop()
+        self.assertEqual(terrain['name'], 'Terrain')
+        self.assertFalse(any(op.get('group') == '@'+terrain['as'] for op in ops))
+        self.assertEqual(len(groups), 16)
+        contacts = [g['pivot'] for g in groups]
+        for tree in groups[:4]:
+            contacts.extend(points[p]['position'] for p in tree['points'][2:13:2])
+        for x, y, z in contacts:
+            heights = []
+            for ref in terrain['points']:
+                patch = points[ref]
+                u, v, w = patch['position']
+                diameter, thickness, _ = patch['size']
+                q = (2*hypot(x-u, z-w)/diameter)**2
+                if q < 1:
+                    heights.append(v + thickness/2*sqrt(1-q))
+            self.assertAlmostEqual(y, max(heights), delta=.001)
 
     def test_wind(self):
         ops = Plot(trees=0, grass=1, wind=1).operations()

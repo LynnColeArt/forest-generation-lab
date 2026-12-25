@@ -47,10 +47,14 @@ def session(workspace):
         yield call
 
 
-def preview(call, path, ops, yaw, frame, *, added_points=0):
+def preview(call, path, ops, yaw, frame, *, added_joints=0):
     state = call('model_info', path=path)
-    if len(state['model']['points']) + added_points > 4096:
-        raise ValueError('The proposed scene would exceed 4,096 points.')
+    model = state['model']
+    # Conservative for imported stages containing ungrouped points.
+    occupied = len(model['points']) + len(model.get('animation', {}).get('hierarchy', {}).get('groups', []))
+    if occupied + added_joints > 4096:
+        raise ValueError(f'Estimated {occupied + added_joints:,} joints exceed the 4,096 limit. '
+                         'Reduce spacing, disable terrain or use fewer plants.')
     png = call('model_preview', path=path, expected_revision=state['revision'],
                operations=ops, view=dict(fit=True, yaw=yaw, pitch=17), frame=frame)
     return png, state['revision']
@@ -63,6 +67,12 @@ class Planting:
         self.operations = operations
         self.points = sum(op['op'] == 'add_point' for op in operations)
         self.groups = sum(op['op'] == 'create_group' for op in operations)
+        # Stick Man adds a joint per group, including import wrappers.
+        wrappers = sum(1 for _ in self.chunks()) if len(operations) >= 800 else 0
+        self.joints = self.points + self.groups + wrappers
+        if self.joints > 4096:
+            raise ValueError(f'{self.joints:,} joints exceed the 4,096 limit. '
+                             'Reduce spacing, disable terrain or use fewer plants.')
         self._projects = {}
 
     def chunks(self):

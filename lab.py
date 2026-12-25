@@ -26,7 +26,7 @@ def render(target, plot, yaw, frame):
                 call('model_new', path=path)
             with planting.batch(call, workspace) as batch:
                 png, revision = preview(call, path, batch, yaw, frame,
-                                        added_points=planting.points)
+                                        added_joints=planting.joints)
             return png, (target, revision, planting)
 
 
@@ -50,7 +50,7 @@ def discover():
 class Lab(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title='Forest Generation Lab',
-                         default_width=1080, default_height=740)
+                         default_width=1080, default_height=840)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.draft = None
         self.paths = [None]
@@ -59,7 +59,10 @@ class Lab(Gtk.ApplicationWindow):
             getattr(layout, 'set_margin_' + edge)(18)
         self.set_child(layout)
         self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        layout.append(self.panel)
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_child(self.panel)
+        layout.append(scroll)
         self.inputs = {}
 
         def heading(label):
@@ -90,6 +93,10 @@ class Lab(Gtk.ApplicationWindow):
         self.panel.append(self.detail)
         number('trees', 'Trees', 0, 16, 1, 4)
         number('height', 'Tree height (m)', 2, 10, .25, 5)
+        number('spacing', 'Min. spacing (m)', 0, 8, .25, 3.5)
+        self.inputs['spacing'].set_tooltip_text('Minimum trunk distance. Zero restores the original grid.')
+        number('relief', 'Relief (m)', 0, 2, .1, 1)
+        self.inputs['relief'].set_tooltip_text('Zero leaves the stage floor bare.')
         heading('Ground cover')
         number('grass', 'Grass tufts', 0, 128, 1, 40)
         number('blade', 'Grass height (m)', .1, 1.5, .05, .65)
@@ -161,8 +168,8 @@ class Lab(Gtk.ApplicationWindow):
         self.image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(png)))
         self.commit.set_sensitive(True)
         planting = self.draft[2]
-        self.status.set_text(f'Proposed planting   ·   {planting.groups} plants   ·   '
-                             f'{planting.points:,} / 4,096 points')
+        self.status.set_text(f'Proposed planting   ·   {planting.groups} groups   ·   '
+                             f'{planting.joints:,} / 4,096 joints')
 
     def saved(self, message):
         self.changed()

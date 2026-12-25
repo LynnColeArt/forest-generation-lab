@@ -3,7 +3,7 @@
 For nine trees and 64 tufts, Woodland adds 84% more points and 97 bend
 tracks to Classic. Using the same transport, the median time for geometry,
 preparation, preview and edit rose from 1.36 to 1.92 seconds. Peak server
-memory rose by 60 MiB. Woodland leaves 159 points free on an empty stage.
+memory rose by 60 MiB. The original Woodland project has 3,937 points plus 86 groups, leaving 73 joints free on an empty stage.
 
 | Classic | Woodland |
 | --- | --- |
@@ -51,7 +51,7 @@ or changes the planting. The final edit remains a single guarded batch.
 Imports add wrapper groups around the editable plants. The nine-tree
 Classic preview was byte-identical before and after batching.
 
-The initial high-detail grove exceeded the 4,096-point skeleton limit in
+The initial high-detail grove exceeded the 4,096-joint skeleton limit in
 Stick Man 0.6.0 and returned InvalidSkeletonSize. Woodland retains the
 branch layout and omits selected terminal sprays. Choose Close-up or
 Specimen for smaller plantings. The limit applies to the entire stage.

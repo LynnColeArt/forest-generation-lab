@@ -1,4 +1,5 @@
 // Each root begins an independent plant. Parent indices are local to it.
+const site = @import("site.zig");
 const std = @import("std");
 const V = @Vector(3, f64);
 const Emit = *const fn (i32, f64, f64, f64, f64, f64, f64, u32, bool) callconv(.c) void;
@@ -15,6 +16,7 @@ const Tree = struct {
     emit: Emit,
     rng: std.Random,
     detail: u32,
+    ground: *const site.Ground,
     next: i32 = 0,
 
     fn add(self: *Tree, parent: i32, p: V, w: f64, h: f64, rgb: u32) i32 {
@@ -39,8 +41,12 @@ const Tree = struct {
         for (0..6) |i| {
             const a = @as(f64, @floatFromInt(i)) * 1.047 + self.noise() * 0.34;
             const r = w * (1.15 + self.noise() * 0.34);
-            const flare = self.add(base, p + polar(r * 0.4, a, w * 0.12), w * 0.46, w * 0.51, 0x61432f);
-            _ = self.add(flare, p + polar(r, a + self.noise() * 0.32, 0), 0.044, 0.047, 0x70533b);
+            var foot = p + polar(r * 0.4, a, 0);
+            foot[1] = self.ground.height(foot) + w * 0.12;
+            const flare = self.add(base, foot, w * 0.46, w * 0.51, 0x61432f);
+            var tip = p + polar(r, a + self.noise() * 0.32, 0);
+            tip[1] = self.ground.height(tip);
+            _ = self.add(flare, tip, 0.044, 0.047, 0x70533b);
         }
     }
 
@@ -212,37 +218,58 @@ fn tuft(emit: Emit, p: V, h: f64, phase: f64) void {
     }
 }
 
-// Jittered cells give every tree a bounded displacement and avoid retries.
-export fn grow(emit: Emit, seed: u32, count: u32, species: u32, height: f64, grass: u32, blade: f64, detail: u32) void {
-    if (count > 36 or grass > 256) return;
+export fn grow(emit: Emit, seed: u32, count: u32, species: u32, height: f64, grass: u32, blade: f64, detail: u32, minimum: f64, relief: f64) void {
+    if (count > 16 or grass > 128) return;
     var prng = std.Random.DefaultPrng.init(seed);
     const rng = prng.random();
-    var roots: [36]V = undefined;
+    var layout = std.Random.DefaultPrng.init(seed ^ 0x31aca);
+    var terrain = std.Random.DefaultPrng.init(seed ^ 0xb1d5);
+    var plan = site.Plan{};
+    var ground = site.Ground{};
+    var heights: [16]f64 = undefined;
+    var seeds: [16]u64 = undefined;
     const n: u32 = @intFromFloat(@ceil(@sqrt(@as(f64, @floatFromInt(@max(count, 1))))));
     const spacing = @max(3.2, height * 0.79);
     const side = @as(f64, @floatFromInt(n)) * spacing;
     for (0..count) |i| {
+        // Keep the original random stream so spacing changes only placement.
         const x = (@as(f64, @floatFromInt(i % n)) + 0.32 + 0.36 * rng.float(f64)) * spacing - side / 2;
         const z = (@as(f64, @floatFromInt(i / n)) + 0.32 + 0.36 * rng.float(f64)) * spacing - side / 2;
-        roots[i] = .{ x, 0, z };
-        const h = height * (0.83 + 0.31 * rng.float(f64));
-        var local = std.Random.DefaultPrng.init(rng.int(u64));
-        var tree = Tree{ .emit = emit, .rng = local.random(), .detail = detail };
+        heights[i] = height * (0.83 + 0.31 * rng.float(f64));
+        seeds[i] = rng.int(u64);
+        const pine = species == 1 or (species == 0 and i % 2 == 0);
+        if (minimum > 0) {
+            plan.plant(layout.random(), heights[i] * (if (pine) @as(f64, 0.24) else 0.38), minimum);
+        } else {
+            plan.roots[i] = .{ x, 0, z };
+            plan.half = side * 0.71 + 1;
+            plan.count += 1;
+        }
+    }
+    ground.build(terrain.random(), plan.half, relief);
+    for (plan.roots[0..count], 0..) |*root, i| {
+        root[1] = ground.height(root.*);
+        var local = std.Random.DefaultPrng.init(seeds[i]);
+        var tree = Tree{ .emit = emit, .rng = local.random(), .detail = detail, .ground = &ground };
         const conifer = species == 1 or (species == 0 and i % 2 == 0);
         if (detail > 0) {
-            if (conifer) tree.detailedPine(roots[i], h) else tree.forkOak(roots[i], h);
-        } else if (conifer) tree.pine(roots[i], h) else tree.oak(roots[i], h);
+            if (conifer) tree.detailedPine(root.*, heights[i]) else tree.forkOak(root.*, heights[i]);
+        } else if (conifer) tree.pine(root.*, heights[i]) else tree.oak(root.*, heights[i]);
     }
-    var made: u32 = 0;
+    var made: usize = 0;
+    var tufts: [128]V = undefined;
     for (0..grass * 8) |_| {
         if (made == grass) break;
-        const p: V = .{ (rng.float(f64) - 0.5) * side, 0, (rng.float(f64) - 0.5) * side };
-        for (roots[0..count]) |root| {
+        var p: V = if (minimum > 0) plan.grass(layout.random(), tufts[0..made]) else .{ (rng.float(f64) - 0.5) * side, 0, (rng.float(f64) - 0.5) * side };
+        for (plan.roots[0..count]) |root| {
             const d = p - root;
-            if (@reduce(.Add, d * d) < 0.36) break;
+            if (d[0] * d[0] + d[2] * d[2] < 0.36) break;
         } else {
+            p[1] = ground.height(p);
+            tufts[made] = p;
             tuft(emit, p, blade * (0.65 + 0.6 * rng.float(f64)), rng.float(f64) * 6.28);
             made += 1;
         }
     }
+    ground.emit(emit);
 }
