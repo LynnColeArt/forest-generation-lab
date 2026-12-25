@@ -1,5 +1,5 @@
 .PHONY: test run
-libgrove.so: grove.zig site.zig
+libgrove.so: grove.zig site.zig vendor/geometry/math.zig vendor/geometry/patch.zig
 	zig build-lib -dynamic -O ReleaseSafe grove.zig
 
 test: libgrove.so

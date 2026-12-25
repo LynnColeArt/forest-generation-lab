@@ -71,9 +71,28 @@ pub const Plan = struct {
 // Stick Man points are ellipsoids. Sample exactly the same upper envelope
 // used by the editable terrain group, including where two mounds overlap.
 pub const Ground = struct {
+    const Grid = @import("vendor/geometry/patch.zig").Grid;
+    const side = 11;
     const Patch = struct { center: V, radius: f64, rise: f64, color: u32 };
     patches: [4096]Patch = undefined,
     count: usize = 0,
+    net: [side * side][3]f32 = undefined,
+    extent: f64 = 0,
+
+    // One padding control at either end makes each horizontal coordinate
+    // affine in its parameter. Inverting XZ for a planting is then exact.
+    pub fn spline(self: *Ground, half: f64, relief: f64) void {
+        self.extent = half + 1;
+        for (&self.net, 0..) |*p, i| {
+            const x = self.extent * (@as(f64, @floatFromInt(i % side)) - 5) / 4;
+            const z = self.extent * (@as(f64, @floatFromInt(i / side)) - 5) / 4;
+            p.* = .{ @floatCast(x), @floatCast(elevation(x, z, relief)), @floatCast(z) };
+        }
+    }
+
+    fn elevation(x: f64, z: f64, relief: f64) f64 {
+        return relief * (0.5 + 0.27 * @sin(0.47 * x + 0.19 * z) + 0.23 * @cos(0.52 * z - 0.17 * x));
+    }
 
     pub fn build(self: *Ground, rng: Random, half: f64, relief: f64) void {
         if (relief == 0) return;
@@ -86,7 +105,7 @@ pub const Ground = struct {
                 const x = step * (@as(f64, @floatFromInt(i)) + rng.float(f64) * 0.2 - 0.1);
                 const z = step * (@as(f64, @floatFromInt(j)) + rng.float(f64) * 0.2 - 0.1);
                 if (@sqrt(x * x + z * z) > half + 1.7) continue;
-                const lift = relief * (0.5 + 0.27 * @sin(0.47 * x + 0.19 * z) + 0.23 * @cos(0.52 * z - 0.17 * x));
+                const lift = elevation(x, z, relief);
                 const rise = 0.30 + 0.27 * lift;
                 const colors = [_]u32{ 0x4a5a2e, 0x516430, 0x536532, 0x495e2d };
                 if (self.count == self.patches.len) return;
@@ -97,6 +116,12 @@ pub const Ground = struct {
     }
 
     pub fn height(self: *const Ground, p: V) f64 {
+        if (self.extent > 0) {
+            const grid = Grid{ .columns = side, .rows = side, .controls = &self.net };
+            const u = std.math.clamp(0.5 + p[0] / (2 * self.extent), 0, 1);
+            const v = std.math.clamp(0.5 + p[2] / (2 * self.extent), 0, 1);
+            return (grid.sample(u, v) catch unreachable).position[1];
+        }
         if (self.count == 0) return 0;
         var y: f64 = -0.48;
         for (self.patches[0..self.count]) |m| {
@@ -108,6 +133,9 @@ pub const Ground = struct {
     }
 
     pub fn emit(self: *const Ground, send: anytype) void {
+        if (self.extent > 0) {
+            for (self.net) |p| send(-3, p[0], p[1], p[2], self.extent, side, 0, 0, false);
+        }
         for (self.patches[0..self.count]) |m| {
             send(-2, m.center[0], m.center[1], m.center[2], 2 * m.radius, 2 * m.rise, 2 * m.radius, m.color, false);
         }

@@ -6,7 +6,7 @@ from pathlib import Path
 
 Emit = C.CFUNCTYPE(None, C.c_int, *([C.c_double] * 6), C.c_uint, C.c_bool)
 grow = C.CDLL(str(Path(__file__).with_name('libgrove.so').resolve())).grow
-grow.argtypes = [Emit, C.c_uint, C.c_uint, C.c_uint, C.c_double, C.c_uint, C.c_double, C.c_uint, C.c_double, C.c_double]
+grow.argtypes = [Emit, C.c_uint, C.c_uint, C.c_uint, C.c_double, C.c_uint, C.c_double, C.c_uint, C.c_double, C.c_double, C.c_bool]
 grow.restype = None
 
 
@@ -22,6 +22,7 @@ class Plot:
     detail: int = 0
     spacing: float = 0
     relief: float = 0
+    continuous: bool = False
 
     def operations(self):
         if not (0 <= self.trees <= 16 and 0 <= self.grass <= 128 and
@@ -31,16 +32,23 @@ class Plot:
                 self.detail in (0, 1, 2, 3) and 0 <= self.seed < 2**32):
             raise ValueError("Plot parameters outside supported range")
         plants = []
+        controls = []
+        extent = side = 0
 
         @Emit
         def collect(parent, x, y, z, w, h, d, color, flex):
+            nonlocal extent, side
+            if parent == -3:
+                extent, side = w, int(h)
+                controls.append([x, y, z])
+                return
             if parent == -1 or (parent == -2 and (not plants or plants[-1][0][0] != -2)):
                 plants.append([])
             plants[-1].append((parent, [round(v, 4) for v in (x, y, z)],
                                [round(v, 4) for v in (w, h, d)], color, flex))
 
         grow(collect, self.seed, self.trees, self.species, self.height, self.grass, self.blade, self.detail,
-             self.spacing, self.relief)
+             self.spacing, self.relief, self.continuous)
         count = sum(map(len, plants))
         if count > 4096:
             raise ValueError(f'{count:,} points exceed the 4,096-joint skeleton limit. '
@@ -85,4 +93,13 @@ class Plot:
                     bend = self.wind * (.32 if grass else (.015 if limbs else .055)) * wave
                     ops.append(dict(op='set_group_key', group='@'+group, frame=1+step*12,
                                     radians=[0, 0, round(bend, 6)]))
+        if controls:
+            groups = [op for op in ops if op['op'] == 'create_group']
+            ops.append({'op': 'surface_create', 'as': 'ground', 'columns': side, 'rows': side,
+                        'controls': controls, 'steps': 64, 'rgb': [.31, .39, .18]})
+            ops.append(dict(op='create_group', name='Terrain', points=['@ground'], pivot=[0, 0, 0]))
+            for group in groups:
+                x, _, z = group['pivot']
+                uv = [.5 + coord / (2 * extent) for coord in (x, z)]
+                ops.append(dict(op='surface_attach', point='@ground', group='@'+group['as'], uv=uv))
         return ops

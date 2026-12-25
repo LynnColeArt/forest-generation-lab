@@ -12,6 +12,24 @@ to try it without building the lab. Scrub frames 1–97 to see the wind.
 The scene contains five pines, four oaks and 64 tufts of grass, using
 3,937 points and 3,864 branches.
 
+## Sculpt a planted surface
+
+| [Original grove](examples/spline.stick) | [After raising a hill](examples/spline-raised.stick) |
+| --- | --- |
+| ![Original terrain](examples/spline.png) | ![Raised terrain](examples/spline-raised.png) |
+
+These editable v8 examples require a surface-enabled Stick Man build
+(tested with commit `255890e`). Open the original and choose **Surface →
+Regular → Sculpt spline**. Raise the ground near U = 0.35 and V = 0.55.
+Each tree and grass tuft follows its own UV coordinate. The groups translate
+as units, keeping their orientation and wind keys. Individual root tips
+can lose contact on steep slopes. Sculpting changes the rest pose.
+
+To generate the first scene, choose Woodland, seed 42, nine trees, 64 tufts,
+3.5 m spacing, 1.7 m relief, wind 0.5 and **Spline surface**. One 11 × 11
+control lattice produces 8,192 triangles and uses one skeleton point.
+The full scene uses 4,025 joints, including 87 groups.
+
 ## Spacing and terrain
 
 ![Nine trees rooted on raised ground](examples/hillside.png)
@@ -24,17 +42,19 @@ seed 42, nine trees, 64 tufts, 3.5 m minimum spacing, 1 m relief and wind 0.5.
   24% of height and an oak radius at 38%. Individual branches can overlap.
   The first trunk is at the origin. Adding trees keeps existing trunks in
   place. Zero restores the old jittered grid.
-- **Relief** controls hill height. Zero omits the terrain. Each patch is
-  a flattened ellipsoid. The highest overlapping surface at each location
-  sets the resting elevation of trunks, root tips and grass. The seams
-  remain visible. Editing the terrain later does not move the plants.
-- **Groups** let you move a whole tree or grass tuft by its base.
-  The static Terrain group contains all the ground patches. Larger scenes
+- **Relief** controls hill height. Zero omits the terrain.
+- **Auto terrain** chooses a spline when Stick Man advertises
+  `surface_sample` over MCP. With Stick Man 0.6.0 it uses **Mounds**,
+  the overlapping ellipsoids in the hillside example. Plants on mounds
+  keep their initial positions when the ground changes.
+- **Groups** let you edit a whole tree or grass tuft by its base.
+  The Terrain group contains the ground. Larger scenes
   also have Planting parent groups created by Stick Man's project imports.
 
 The [site planner](site.zig) runs in Zig. The editor starts with 3.5 m
 spacing and 1 m relief. The Python API and benchmark default both controls
-to zero to reproduce earlier scenes.
+to zero to reproduce earlier scenes. For spline terrain in Python use
+`Plot(continuous=True, relief=1.7)`.
 
 ## Choose a level of detail
 

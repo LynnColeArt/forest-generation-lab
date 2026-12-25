@@ -218,7 +218,7 @@ fn tuft(emit: Emit, p: V, h: f64, phase: f64) void {
     }
 }
 
-export fn grow(emit: Emit, seed: u32, count: u32, species: u32, height: f64, grass: u32, blade: f64, detail: u32, minimum: f64, relief: f64) void {
+export fn grow(emit: Emit, seed: u32, count: u32, species: u32, height: f64, grass: u32, blade: f64, detail: u32, minimum: f64, relief: f64, continuous: bool) void {
     if (count > 16 or grass > 128) return;
     var prng = std.Random.DefaultPrng.init(seed);
     const rng = prng.random();
@@ -246,7 +246,7 @@ export fn grow(emit: Emit, seed: u32, count: u32, species: u32, height: f64, gra
             plan.count += 1;
         }
     }
-    ground.build(terrain.random(), plan.half, relief);
+    if (continuous and relief > 0) ground.spline(plan.half, relief) else ground.build(terrain.random(), plan.half, relief);
     for (plan.roots[0..count], 0..) |*root, i| {
         root[1] = ground.height(root.*);
         var local = std.Random.DefaultPrng.init(seeds[i]);

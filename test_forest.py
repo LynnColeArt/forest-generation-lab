@@ -171,3 +171,32 @@ class ForestTests(unittest.TestCase):
             self.assertTrue(all(k['value']['position'] == [0, 0, 0] for k in hierarchy['keys']))
             self.assertNotEqual(png, call('model_preview', path=path, frame=25,
                                           view=dict(fit=True, yaw=28, pitch=17)))
+
+    @unittest.skipUnless(shutil.which(os.getenv('STICK_MAN', 'stick-man')), 'requires Stick Man')
+    def test_continuous_terrain(self):
+        with TemporaryDirectory() as folder, session(folder) as call:
+            if not call.supports_surfaces():
+                self.skipTest('Stick Man has no surface support')
+            for trees in (0, 2):
+                plot = Plot(trees=trees, grass=8, spacing=3.5, relief=1.5, wind=.5,
+                            detail=1, continuous=True)
+                scene = Planting(plot.operations())
+                self.assertEqual([op for chunk in scene.chunks() for op in chunk], scene.operations)
+                path = f'terrain{trees}.stick'
+                with scene.batch(call, folder) as operations:
+                    built = call('model_new', path=path, operations=operations)
+                model = built['model']
+                patch, = model['surfaces']
+                anchors = model['animation']['hierarchy']['groups']
+                self.assertEqual(len(anchors)+len(model['points']), scene.joints)
+                self.assertEqual(sum('attachment' in g for g in anchors), trees + plot.grass)
+                net = [[x, y + .35, z] for x, y, z in patch['controls']]
+                edited = call('model_edit', path=path, expected_revision=built['revision'],
+                              operations=[dict(op='surface_update', point=patch['point'],
+                                               controls=net, steps=24)])
+                groups = edited['model']['animation']['hierarchy']['groups']
+                for before, after in zip(anchors, groups, strict=True):
+                    if 'attachment' in before:
+                        self.assertAlmostEqual(after['pivot'][1]-before['pivot'][1], .35, places=5)
+                    else:
+                        self.assertEqual(before['pivot'], after['pivot'])

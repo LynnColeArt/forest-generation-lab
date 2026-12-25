@@ -44,6 +44,8 @@ def session(workspace):
         request('initialize', dict(protocolVersion='2025-11-25', capabilities={},
                                    clientInfo=dict(name='Forest Generation Lab', version='0.1')))
         request('notifications/initialized', {}, True)
+        call.supports_surfaces = lambda: any(
+            tool['name'] == 'surface_sample' for tool in request('tools/list', {})['tools'])
         yield call
 
 
@@ -64,11 +66,14 @@ class Planting:
     """Keep native project bytes from preview for the subsequent guarded edit."""
 
     def __init__(self, operations):
-        self.operations = operations
-        self.points = sum(op['op'] == 'add_point' for op in operations)
+        boundary = next((i for i, op in enumerate(operations) if op['op'] == 'surface_create'),
+                        len(operations))
+        self.operations = operations[:boundary]
+        self.terrain = operations[boundary:]
+        self.points = sum(op['op'] in ('add_point', 'surface_create') for op in operations)
         self.groups = sum(op['op'] == 'create_group' for op in operations)
         # Stick Man adds a joint per group, including import wrappers.
-        wrappers = sum(1 for _ in self.chunks()) if len(operations) >= 800 else 0
+        wrappers = sum(1 for _ in self.chunks()) if len(self.operations) >= 800 else 0
         self.joints = self.points + self.groups + wrappers
         if self.joints > 4096:
             raise ValueError(f'{self.joints:,} joints exceed the 4,096 limit. '
@@ -88,9 +93,10 @@ class Planting:
     @contextmanager
     def batch(self, call, workspace):
         if len(self.operations) < 800:
-            yield self.operations
+            yield self.operations + self.terrain
             return
         imports = []
+        children = {}
         with TemporaryDirectory(dir=workspace) as folder:
             for i, chunk in enumerate(self.chunks()):
                 path = Path(folder) / f'plants{i}.stick'
@@ -100,6 +106,17 @@ class Planting:
                 else:
                     call('model_new', path=source, operations=chunk)
                     self._projects[i] = path.read_bytes()
-                imports.append(dict(op='import_project', source=source,
-                                    mode='mesh_and_timeline', name=f'Planting {i+1}'))
+                alias = f'block{i}'
+                for op in chunk:
+                    if op['op'] == 'create_group':
+                        children['@'+op['as']] = ('@'+alias, op['name'])
+                imports.append({'op': 'import_project', 'source': source, 'as': alias,
+                                'mode': 'mesh_and_timeline', 'name': f'Planting {i+1}'})
+            # Import IDs are chosen by Stick Man. Resolve each plant relative
+            # to its own wrapper even when the live scene has duplicate names.
+            for op in self.terrain:
+                if op['op'] == 'surface_attach':
+                    wrapper, name = children[op['group']]
+                    op = dict(op, group=wrapper, child=name)
+                imports.append(op)
             yield imports

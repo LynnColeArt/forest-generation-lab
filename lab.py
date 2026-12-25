@@ -1,5 +1,6 @@
 """GTK 4 controller. Only the worker thread talks to Stick Man."""
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -14,13 +15,15 @@ from studio import Planting, preview, session
 
 
 def render(target, plot, yaw, frame):
-    ops = plot.operations()
-    if not ops:
-        raise ValueError('Add at least one tree or tuft.')
-    planting = Planting(ops)
     with TemporaryDirectory() as scratch:
         workspace = Path.cwd() if target else scratch
         with session(workspace) as call:
+            if plot.continuous is None:
+                plot = replace(plot, continuous=bool(plot.relief and call.supports_surfaces()))
+            ops = plot.operations()
+            if not ops:
+                raise ValueError('Add at least one tree or tuft.')
+            planting = Planting(ops)
             path = target or 'draft.stick.json'
             if not target:
                 call('model_new', path=path)
@@ -50,7 +53,7 @@ def discover():
 class Lab(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title='Forest Generation Lab',
-                         default_width=1080, default_height=840)
+                         default_width=1080, default_height=892)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.draft = None
         self.paths = [None]
@@ -100,6 +103,9 @@ class Lab(Gtk.ApplicationWindow):
         heading('Ground cover')
         number('grass', 'Grass tufts', 0, 128, 1, 40)
         number('blade', 'Grass height (m)', .1, 1.5, .05, .65)
+        self.terrain = Gtk.DropDown.new_from_strings(['Auto terrain', 'Spline surface', 'Mounds'])
+        self.terrain.connect('notify::selected', self.changed)
+        self.panel.append(self.terrain)
         heading('Scene')
         number('seed', 'Seed', 0, 999999, 1, 42)
         number('wind', 'Wind strength', 0, 1, .05, .5)
@@ -159,7 +165,8 @@ class Lab(Gtk.ApplicationWindow):
         values = {k: v.get_value_as_int() if v.get_digits() == 0 else v.get_value()
                   for k, v in self.inputs.items()}
         frame, yaw = values.pop('frame'), values.pop('yaw')
-        plot = Plot(species=self.species.get_selected(), detail=self.detail.get_selected(), **values)
+        plot = Plot(species=self.species.get_selected(), detail=self.detail.get_selected(),
+                    continuous=(None, True, False)[self.terrain.get_selected()], **values)
         target = self.paths[self.target.get_selected()]
         self.job(lambda: render(target, plot, yaw, frame), self.ready)
 
