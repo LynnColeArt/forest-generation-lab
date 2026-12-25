@@ -4,13 +4,27 @@ Generate a small 3D grove in GTK, preview it through Stick Man's built-in
 MCP server, then add it to a shared stage or save a new project. Every tree
 and grass tuft becomes a separate editable group with a pivot at its root.
 
-![Nine pines and oaks among grass tufts, rendered by Stick Man](examples/grove.png)
+![Nine pines and oaks among grass tufts, rendered by Stick Man](examples/woodland.png)
 
-[Open the example project](examples/grove.stick.json) in
+[Open the example project](examples/woodland.stick.json) in
 [Stick Man 0.6.0](https://github.com/LynnColeArt/stickman/releases/tag/v0.6.0)
 to try it without building the lab. Scrub frames 1–97 to see the wind.
 The scene contains five pines, four oaks and 64 tufts of grass, using
-2,137 points and 2,064 branches.
+3,937 points and 3,864 branches.
+
+## Choose a level of detail
+
+- **Classic** keeps the original simplified crowns and rigid sway.
+- **Woodland** is the GTK default. Trees grow exposed roots, tapered forks
+  and upturned pine boughs. Selected branches bend independently in wind.
+- **Close-up** fills in more foliage clusters and lateral sprays.
+- **Specimen** adds fine terminal shoots and flattened leaf clusters.
+  Start with two trees and 40 grass tufts.
+
+[Open the animated specimen pair](examples/specimen.stick.json) or
+[compare renders and benchmark results](PERFORMANCE.md).
+
+![Specimen pine and oak](examples/specimen.png)
 
 ## Run the Linux prototype
 
@@ -56,12 +70,14 @@ Existing stage objects are not considered when spacing new plants.
   five-blade tufts outside a 60 cm radius around each new trunk.
 - [Scene construction](forest.py) assigns local point references, colors
   and groups. A traveling sine wave sets nine rotational keys per plant.
-  Grass leans farther than trees. Each plant currently sways as a unit.
-- [MCP transport](studio.py) runs the local executable over stdio.
-  [GTK](lab.py) sends proposed operations to model_preview in a worker
-  thread. A revision guard protects live edits.
+  A second, height-dependent wave drives branch bends in detailed modes.
+- [MCP transport](studio.py) prepares native projects in a temporary
+  workspace and preserves their animation on import. [GTK](lab.py)
+  previews proposed operations in a worker thread. The app checks the
+  revision before applying a live edit.
 
-This first version targets small scenes, up to 16 trees and 128 grass
-tufts in the editor. Foliage is modeled in clusters. Individual leaf
-geometry, branch flex, growth animation and procedural re-editing of
-previously planted groups are future work.
+Stick Man 0.6.0 supports up to 4,096 skeleton points. Leave room for
+existing geometry. The editor accepts up to 16 trees and 128 tufts
+subject to that budget. These are stylized models with procedural wind.
+Growth animation and procedural re-editing of previously planted groups
+are future work.

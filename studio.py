@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 from contextlib import contextmanager
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 @contextmanager
@@ -45,8 +47,49 @@ def session(workspace):
         yield call
 
 
-def preview(call, path, ops, yaw, frame):
+def preview(call, path, ops, yaw, frame, *, added_points=0):
     state = call('model_info', path=path)
+    if len(state['model']['points']) + added_points > 4096:
+        raise ValueError('The proposed scene would exceed 4,096 points.')
     png = call('model_preview', path=path, expected_revision=state['revision'],
                operations=ops, view=dict(fit=True, yaw=yaw, pitch=17), frame=frame)
     return png, state['revision']
+
+
+class Planting:
+    """Keep native project bytes from preview for the subsequent guarded edit."""
+
+    def __init__(self, operations):
+        self.operations = operations
+        self.points = sum(op['op'] == 'add_point' for op in operations)
+        self.groups = sum(op['op'] == 'create_group' for op in operations)
+        self._projects = {}
+
+    def chunks(self):
+        # The geometry stream always emits a group followed by optional keys.
+        start = 0
+        for index, op in enumerate(self.operations):
+            if (index - start >= 550 and op['op'] == 'add_point' and
+                    self.operations[index - 1]['op'] in ('create_group', 'set_group_key')):
+                yield self.operations[start:index]
+                start = index
+        yield self.operations[start:]
+
+    @contextmanager
+    def batch(self, call, workspace):
+        if len(self.operations) < 800:
+            yield self.operations
+            return
+        imports = []
+        with TemporaryDirectory(dir=workspace) as folder:
+            for i, chunk in enumerate(self.chunks()):
+                path = Path(folder) / f'plants{i}.stick'
+                source = str(path.relative_to(workspace))
+                if i in self._projects:
+                    path.write_bytes(self._projects[i])
+                else:
+                    call('model_new', path=source, operations=chunk)
+                    self._projects[i] = path.read_bytes()
+                imports.append(dict(op='import_project', source=source,
+                                    mode='mesh_and_timeline', name=f'Planting {i+1}'))
+            yield imports

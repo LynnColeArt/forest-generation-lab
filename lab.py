@@ -10,31 +10,35 @@ gi.require_version('Gdk', '4.0')
 from gi.repository import Gdk, GLib, Gtk
 
 from forest import Plot
-from studio import preview, session
+from studio import Planting, preview, session
 
 
 def render(target, plot, yaw, frame):
     ops = plot.operations()
     if not ops:
         raise ValueError('Add at least one tree or tuft.')
+    planting = Planting(ops)
     with TemporaryDirectory() as scratch:
-        with session(Path.cwd() if target else scratch) as call:
+        workspace = Path.cwd() if target else scratch
+        with session(workspace) as call:
             path = target or 'draft.stick.json'
             if not target:
                 call('model_new', path=path)
-            png, revision = preview(call, path, ops, yaw, frame)
-            return png, (target, revision, ops)
+            with planting.batch(call, workspace) as batch:
+                png, revision = preview(call, path, batch, yaw, frame,
+                                        added_points=planting.points)
+            return png, (target, revision, planting)
 
 
 def apply(draft):
-    target, revision, ops = draft
-    with session(Path.cwd()) as call:
+    target, revision, planting = draft
+    with session(Path.cwd()) as call, planting.batch(call, Path.cwd()) as batch:
         if target:
-            call('model_edit', path=target, operations=ops, expected_revision=revision,
+            call('model_edit', path=target, operations=batch, expected_revision=revision,
                  mutation_id=str(uuid4()))
             return 'Added to the stage. Save in Stick Man to keep the changes.'
         name = f'grove-{uuid4().hex[:8]}.stick.json'
-        call('model_new', path=name, operations=ops)
+        call('model_new', path=name, operations=batch)
         return f'Saved {Path.cwd() / name}'
 
 
@@ -79,6 +83,11 @@ class Lab(Gtk.ApplicationWindow):
         self.species = Gtk.DropDown.new_from_strings(['Mixed grove', 'Pine', 'Oak'])
         self.species.connect('notify::selected', self.changed)
         self.panel.append(self.species)
+        self.detail = Gtk.DropDown.new_from_strings(
+            ['Classic', 'Woodland', 'Close-up', 'Specimen'])
+        self.detail.set_selected(1)
+        self.detail.connect('notify::selected', self.changed)
+        self.panel.append(self.detail)
         number('trees', 'Trees', 0, 16, 1, 4)
         number('height', 'Tree height (m)', 2, 10, .25, 5)
         heading('Ground cover')
@@ -143,7 +152,7 @@ class Lab(Gtk.ApplicationWindow):
         values = {k: v.get_value_as_int() if v.get_digits() == 0 else v.get_value()
                   for k, v in self.inputs.items()}
         frame, yaw = values.pop('frame'), values.pop('yaw')
-        plot = Plot(species=self.species.get_selected(), **values)
+        plot = Plot(species=self.species.get_selected(), detail=self.detail.get_selected(), **values)
         target = self.paths[self.target.get_selected()]
         self.job(lambda: render(target, plot, yaw, frame), self.ready)
 
@@ -151,10 +160,9 @@ class Lab(Gtk.ApplicationWindow):
         png, self.draft = result
         self.image.set_paintable(Gdk.Texture.new_from_bytes(GLib.Bytes.new(png)))
         self.commit.set_sensitive(True)
-        ops = self.draft[2]
-        points = sum(op['op'] == 'add_point' for op in ops)
-        groups = sum(op['op'] == 'create_group' for op in ops)
-        self.status.set_text(f'Proposed planting   ·   {groups} plants   ·   {points:,} points')
+        planting = self.draft[2]
+        self.status.set_text(f'Proposed planting   ·   {planting.groups} plants   ·   '
+                             f'{planting.points:,} / 4,096 points')
 
     def saved(self, message):
         self.changed()

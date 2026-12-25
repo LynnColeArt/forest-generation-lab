@@ -1,29 +1,147 @@
 // Each root begins an independent plant. Parent indices are local to it.
 const std = @import("std");
 const V = @Vector(3, f64);
-const Emit = *const fn (i32, f64, f64, f64, f64, f64, f64, u32) callconv(.c) void;
+const Emit = *const fn (i32, f64, f64, f64, f64, f64, f64, u32, bool) callconv(.c) void;
 
 fn polar(r: f64, a: f64, y: f64) V {
     return .{ r * @cos(a), y, r * @sin(a) };
 }
 
 fn point(emit: Emit, parent: i32, p: V, width: f64, height: f64, rgb: u32) void {
-    emit(parent, p[0], p[1], p[2], width, height, width, rgb);
+    emit(parent, p[0], p[1], p[2], width, height, width, rgb, false);
 }
 
 const Tree = struct {
     emit: Emit,
     rng: std.Random,
+    detail: u32,
     next: i32 = 0,
 
     fn add(self: *Tree, parent: i32, p: V, w: f64, h: f64, rgb: u32) i32 {
-        point(self.emit, parent, p, @max(0.041, w), @max(0.041, h), rgb);
+        return self.jointPoint(parent, p, w, h, rgb, false);
+    }
+
+    fn jointPoint(self: *Tree, parent: i32, p: V, w: f64, h: f64, rgb: u32, flex: bool) i32 {
+        const width = @max(0.041, w);
+        self.emit(parent, p[0], p[1], p[2], width, @max(0.041, h), width, rgb, flex);
         self.next += 1;
         return self.next - 1;
     }
 
     fn noise(self: *Tree) f64 {
         return self.rng.float(f64) * 2 - 1;
+    }
+
+    // Root flares split into shallow lateral roots, with the tips at grade.
+    fn roots(self: *Tree, p: V, h: f64, oak_tree: bool) void {
+        const w = h * (if (oak_tree) @as(f64, 0.088) else 0.057);
+        const base = self.add(-1, p, w, w, 0x493326);
+        for (0..6) |i| {
+            const a = @as(f64, @floatFromInt(i)) * 1.047 + self.noise() * 0.34;
+            const r = w * (1.15 + self.noise() * 0.34);
+            const flare = self.add(base, p + polar(r * 0.4, a, w * 0.12), w * 0.46, w * 0.51, 0x61432f);
+            _ = self.add(flare, p + polar(r, a + self.noise() * 0.32, 0), 0.044, 0.047, 0x70533b);
+        }
+    }
+
+    fn detailedPine(self: *Tree, p: V, h: f64) void {
+        self.roots(p, h, false);
+        const phase = self.noise() * 3;
+        var trunk: i32 = 0;
+        const colors = [_]u32{ 0x123c33, 0x185142, 0x256149, 0x377655, 0x54875c, 0x80a669 };
+        for (0..13) |i| {
+            const t = @as(f64, @floatFromInt(i)) / 13;
+            const stem = p + polar(h * 0.024 * t * t, phase + t, h * (0.225 + 0.755 * t + 0.014 * self.noise()));
+            const w = h * 0.042 * (1 - t);
+            trunk = self.add(trunk, stem, w, w, 0x77523a);
+            const n = if (i < 9) @as(usize, 5) else 4;
+            for (0..n) |j| {
+                const a = phase + @as(f64, @floatFromInt(i)) * 2.4 + 6.283 * @as(f64, @floatFromInt(j)) / @as(f64, @floatFromInt(n)) + 0.27 * self.noise();
+                const len = h * (0.226 - 0.19 * t) * (1 + 0.24 * self.noise());
+                const slope = 0.58 * t - 0.38 + self.noise() * 0.15;
+                var prev = trunk;
+                const shade = @min(4, (i + j % 3) / 3);
+                for (0..3) |k| {
+                    const u = @as(f64, @floatFromInt(k + 1)) / 3;
+                    const pos = stem + polar(len * u, a + 0.09 * self.noise(), len * u * (slope + 0.25 * u));
+                    const width = len * (0.36 - 0.28 * u);
+                    const joint = self.jointPoint(prev, pos, width, width * 0.82, colors[shade], k == 0 and j == 0);
+                    prev = joint;
+                    // Lateral sprays on an upturned, gravity-loaded bough.
+                    for ([_]f64{ -1, 1 }) |side| {
+                        const dist = len * (0.51 - 0.31 * u) * (1 + 0.22 * self.noise());
+                        const angle = a + side * (1.1 - 0.32 * u);
+                        const end = pos + polar(dist, angle, dist * (0.27 * self.noise() - 0.12 + t * 0.36));
+                        if (self.detail == 1 and (k == 2 or (k == 1 and side < 0))) continue;
+                        const spray = self.add(joint, end, dist * 0.37, dist * 0.31, colors[shade + 1]);
+                        if (self.detail == 3) {
+                            for ([_]f64{ -0.95, 0, 0.95 }) |offset| {
+                                const needle = end + polar(dist * 0.51, angle + offset, dist * (0.15 + 0.19 * offset));
+                                _ = self.add(spray, needle, 0.041, 0.041, colors[shade + 1]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        _ = self.add(trunk, p + polar(h * 0.024, phase + 1, h), 0.045, 0.06, 0x98b561);
+    }
+
+    fn forkOak(self: *Tree, p: V, h: f64) void {
+        self.roots(p, h, true);
+        const phase = self.noise() * 3;
+        var trunk: i32 = 0;
+        for (0..8) |i| {
+            const t = @as(f64, @floatFromInt(i)) / 8;
+            const a = phase + 2.4 * t * 8 + 0.27 * self.noise();
+            const stem = p + polar(h * 0.041, phase + t * 2, h * (0.2 + 0.45 * t));
+            const w = h * 0.024 * @sqrt(8 - 8 * t);
+            trunk = self.add(trunk, stem, w, w, 0x644733);
+            self.limb(trunk, stem, h, a, 0.27 + 0.86 * t, 0.20 - 0.081 * t, 0.024, 3);
+        }
+    }
+
+    // The sum of squared daughter diameters equals the parent area factor
+    // before taper and Stick Man's minimum width. Higher orders turn skyward.
+    fn limb(self: *Tree, parent: i32, p: V, h: f64, a: f64, elevation: f64, len: f64, width: f64, depth: u32) void {
+        const pitch = elevation + self.noise() * 0.19;
+        const length = h * len * (1 + 0.23 * self.noise());
+        const tip = p + polar(length * @cos(pitch), a, length * @sin(pitch));
+        const w = width * h;
+        const joint = self.jointPoint(parent, tip, w, w, if (depth > 1) 0x694832 else 0x846140, depth == 3);
+        if (depth > 0) {
+            const split = 0.5 + self.noise() * 0.155;
+            for ([_]f64{ -1, 1 }) |side| {
+                const ratio = if (side < 0) split else 1 - split;
+                const az = a + side * (0.84 + 0.37 * self.noise());
+                const up = pitch * 0.63 + 0.41 + side * 0.29;
+                self.limb(joint, tip, h, az, up, len * 0.74, width * @sqrt(ratio) * 0.94, depth - 1);
+            }
+            return;
+        }
+        const palette = [_]u32{ 0x2e5427, 0x436d2e, 0x578133, 0x729634, 0x8aa63d, 0xa9b852 };
+        const r = h * (0.084 + 0.022 * self.noise());
+        const center = tip + polar(r * 0.22, a, r * 0.49);
+        const light = std.math.clamp((tip[1] / h - 0.4) * 6 + 1 + self.noise(), 0, 4);
+        const shade: usize = @intFromFloat(light);
+        const mass = self.add(joint, center, r * 1.19, r * 0.91, palette[shade]);
+        for (0..6) |j| {
+            const az = a + 2.4 * @as(f64, @floatFromInt(j));
+            const offset = r * (0.64 + 0.23 * self.noise());
+            const leaf = center + polar(offset, az, r * (0.18 + 0.54 * self.noise()));
+            const size = r * (0.72 + 0.16 * self.noise());
+            if (self.detail == 1 and j >= 3) continue;
+            const sun = @as(usize, @intFromBool(leaf[1] > center[1]));
+            const cluster = self.add(mass, leaf, size, size * 0.71, palette[shade + sun]);
+            if (self.detail == 3) {
+                for ([_]f64{ -1.5, 0, 1.5 }) |turn| {
+                    const direction = az + turn;
+                    const edge = leaf + polar(size * 0.79, direction, size * (0.23 + 0.38 * @sin(direction * 5)));
+                    const tint = shade + @as(usize, @intFromBool(edge[1] > leaf[1] and @cos(direction) > -0.5));
+                    _ = self.add(cluster, edge, size * 0.52, size * 0.21, palette[tint]);
+                }
+            }
+        }
     }
 
     fn pine(self: *Tree, p: V, h: f64) void {
@@ -95,7 +213,7 @@ fn tuft(emit: Emit, p: V, h: f64, phase: f64) void {
 }
 
 // Jittered cells give every tree a bounded displacement and avoid retries.
-export fn grow(emit: Emit, seed: u32, count: u32, species: u32, height: f64, grass: u32, blade: f64) void {
+export fn grow(emit: Emit, seed: u32, count: u32, species: u32, height: f64, grass: u32, blade: f64, detail: u32) void {
     if (count > 36 or grass > 256) return;
     var prng = std.Random.DefaultPrng.init(seed);
     const rng = prng.random();
@@ -109,8 +227,11 @@ export fn grow(emit: Emit, seed: u32, count: u32, species: u32, height: f64, gra
         roots[i] = .{ x, 0, z };
         const h = height * (0.83 + 0.31 * rng.float(f64));
         var local = std.Random.DefaultPrng.init(rng.int(u64));
-        var tree = Tree{ .emit = emit, .rng = local.random() };
-        if (species == 1 or (species == 0 and i % 2 == 0)) tree.pine(roots[i], h) else tree.oak(roots[i], h);
+        var tree = Tree{ .emit = emit, .rng = local.random(), .detail = detail };
+        const conifer = species == 1 or (species == 0 and i % 2 == 0);
+        if (detail > 0) {
+            if (conifer) tree.detailedPine(roots[i], h) else tree.forkOak(roots[i], h);
+        } else if (conifer) tree.pine(roots[i], h) else tree.oak(roots[i], h);
     }
     var made: u32 = 0;
     for (0..grass * 8) |_| {

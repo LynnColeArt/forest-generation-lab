@@ -1,0 +1,72 @@
+# What does a more detailed grove cost?
+
+For nine trees and 64 tufts, Woodland adds 84% more points and 97 bend
+tracks to Classic. Using the same transport, the median time for geometry,
+preparation, preview and edit rose from 1.36 to 1.92 seconds. Peak server
+memory rose by 60 MiB. Woodland leaves 159 points free on an empty stage.
+
+| Classic | Woodland |
+| --- | --- |
+| ![Original grove](examples/grove.png) | ![Detailed grove](examples/woodland.png) |
+
+## Measurement
+
+Three runs per row on Linux, Ryzen 5 5600X, Zig 0.16.0 ReleaseSafe,
+Python 3.12 and Stick Man 0.6.0. Each run starts a fresh local MCP server
+and uses seed 42, mixed planting, nominal height 5 m, grass 0.68 m, wind
+0.5, frame 1, yaw 28°, pitch 17° and automatic camera fit. The camera
+can reframe slightly as foliage changes the bounding box.
+
+| Trees / tufts | Detail | Points | Generate ms | Prepare s | Preview s | Edit s | Total s | Peak MiB | File MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 9 / 64 | Classic, original transport | 2,137 | 12.2 | 0 | 5.968 | 5.034 | 10.94 | 404 | 1.22 |
+| 9 / 64 | Classic | 2,137 | 11.2 | 0.225 | 0.990 | 0.121 | 1.36 | 397 | 1.23 |
+| 9 / 64 | Woodland | 3,937 | 21.0 | 0.538 | 1.152 | 0.193 | 1.92 | 457 | 2.23 |
+| 2 / 40 | Classic | 620 | 3.4 | 0.047 | 0.689 | 0.039 | 0.78 | 245 | 0.42 |
+| 2 / 40 | Woodland | 1,030 | 5.5 | 0.132 | 0.621 | 0.052 | 0.83 | 254 | 0.64 |
+| 2 / 40 | Close-up | 1,405 | 7.4 | 0.280 | 0.920 | 0.064 | 1.27 | 291 | 0.82 |
+| 2 / 40 | Specimen | 3,655 | 17.8 | 4.655 | 2.021 | 0.151 | 6.83 | 455 | 1.83 |
+
+Each column is a separate median. Generate includes Zig and Python operation
+construction. Prepare builds small native projects through MCP. Preview
+includes model inspection and inline PNG transfer. Edit includes restoring
+cached projects and applying the batch to a file-backed document. Totals
+exclude process startup, blank document creation, GTK and user interaction.
+Peak is the child server's maximum resident set size. File is the resulting
+uncompressed .stick.json project. These measurements do not predict
+interactive viewport frame rates. [Raw trials](measurements.csv) use
+tree count and detail index as case IDs. The original baseline is results-base.
+
+## The cost of small branches
+
+| Classic | Specimen |
+| --- | --- |
+| ![Classic pair](examples/pair.png) | ![Specimen pair](examples/specimen.png) |
+
+The same two trees and 40 tufts use nearly six times as many points in
+Specimen. Most of the extra time goes into preparing the two dense trees.
+Each connected plant must stay intact for this batching method. The lab
+keeps the native project bytes from the preview until the user applies
+or changes the planting. The final edit remains a single guarded batch.
+Imports add wrapper groups around the editable plants. The nine-tree
+Classic preview was byte-identical before and after batching.
+
+The initial high-detail grove exceeded the 4,096-point skeleton limit in
+Stick Man 0.6.0 and returned InvalidSkeletonSize. Woodland retains the
+branch layout and omits selected terminal sprays. Choose Close-up or
+Specimen for smaller plantings. The limit applies to the entire stage.
+
+## Reproduce a single trial
+
+Run after building the library and setting STICK_MAN if needed.
+
+```sh
+python3 bench.py --direct
+python3 bench.py --detail 0
+python3 bench.py --detail 1
+python3 bench.py --trees 2 --grass 40 --detail 3 --output study
+```
+
+Detail indices 0 through 3 follow the table order. The direct option
+replays the original unbatched transport. The output option writes
+study.png and study.stick.json. Use a fresh stem for each run.
