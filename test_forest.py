@@ -200,3 +200,39 @@ class ForestTests(unittest.TestCase):
                         self.assertAlmostEqual(after['pivot'][1]-before['pivot'][1], .35, places=5)
                     else:
                         self.assertEqual(before['pivot'], after['pivot'])
+
+    @unittest.skipUnless(shutil.which(os.getenv('STICK_MAN', 'stick-man')), 'requires Stick Man')
+    def test_wave_and_grass_alignment(self):
+        with TemporaryDirectory() as folder, session(folder) as call:
+            if not call.surface_motion:
+                self.skipTest('Stick Man has no surface key support')
+            scene = Planting(Plot(trees=2, grass=8, detail=1, spacing=3.5, relief=1,
+                                  continuous=True, wave=1.2, align_grass=True).operations())
+            path = 'wave.stick'
+            with scene.batch(call, folder) as ops:
+                built = call('model_new', path=path, operations=ops)
+            model = built['model']
+            self.assertEqual(model['version'], 9)
+            patch, = model['surfaces']
+            keys = patch['keys']
+            self.assertEqual([k['frame'] for k in keys], list(range(1, 98, 8)))
+            self.assertEqual(keys[0]['controls'], keys[-1]['controls'])
+            groups = model['animation']['hierarchy']['groups']
+            attached = [g['attachment'] for g in groups if 'attachment' in g]
+            self.assertEqual(len(attached), 10)
+            self.assertEqual(sum(bool(a.get('align_normal')) for a in attached), 8)
+
+            def height(frame):
+                return call('surface_sample', path=path, point=patch['point'], frame=frame,
+                            uv=[.5, .5])['sample']['position'][1]
+
+            self.assertAlmostEqual(height(5), (height(1) + height(9))/2, places=5)
+            self.assertAlmostEqual(height(1), height(97))
+            self.assertGreater(abs(height(25) - height(73)), 1)
+            a, b, c = [call('model_preview', path=path, frame=f, view=dict(fit=True))
+                       for f in (1, 25, 97)]
+            self.assertNotEqual(a, b)
+            self.assertEqual(a, c)
+            removed = call('model_edit', path=path, expected_revision=built['revision'],
+                           operations=[dict(op='surface_unkey', point=patch['point'], frame=9)])
+            self.assertEqual(len(removed['model']['surfaces'][0]['keys']), 12)

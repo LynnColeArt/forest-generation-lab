@@ -23,6 +23,8 @@ class Plot:
     spacing: float = 0
     relief: float = 0
     continuous: bool = False
+    wave: float = 0
+    align_grass: bool = False
 
     def operations(self):
         if not (0 <= self.trees <= 16 and 0 <= self.grass <= 128 and
@@ -31,6 +33,10 @@ class Plot:
                 0 <= self.wind <= 1 and self.species in (0, 1, 2) and
                 self.detail in (0, 1, 2, 3) and 0 <= self.seed < 2**32):
             raise ValueError("Plot parameters outside supported range")
+        if not 0 <= self.wave <= 2:
+            raise ValueError('Wave amplitude must be between 0 and 2 m.')
+        if (self.wave or self.align_grass) and not (self.continuous and self.relief):
+            raise ValueError('Waves and grass alignment require spline terrain with positive relief.')
         plants = []
         controls = []
         extent = side = 0
@@ -101,5 +107,17 @@ class Plot:
             for group in groups:
                 x, _, z = group['pivot']
                 uv = [.5 + coord / (2 * extent) for coord in (x, z)]
-                ops.append(dict(op='surface_attach', point='@ground', group='@'+group['as'], uv=uv))
+                link = dict(op='surface_attach', point='@ground', group='@'+group['as'], uv=uv)
+                if self.align_grass and group['name'].startswith('Grass '):
+                    link['align_normal'] = True
+                ops.append(link)
+            if self.wave:
+                # One traveling wavelength over the visible width. Repeat the
+                # initial phase exactly at the end of the wind loop.
+                for step in range(13):
+                    phase = (step % 12) / 12
+                    net = [[x, y + self.wave * sin(tau * (x / (2 * extent) - phase)), z]
+                           for x, y, z in controls]
+                    ops.append(dict(op='surface_key', point='@ground',
+                                    frame=1 + 8 * step, controls=net))
         return ops

@@ -20,6 +20,8 @@ def render(target, plot, yaw, frame):
         with session(workspace) as call:
             if plot.continuous is None:
                 plot = replace(plot, continuous=bool(plot.relief and call.supports_surfaces()))
+            if (plot.wave or plot.align_grass) and not call.surface_motion:
+                raise ValueError('Choose a Stick Man build with animated surface support.')
             ops = plot.operations()
             if not ops:
                 raise ValueError('Add at least one tree or tuft.')
@@ -53,7 +55,7 @@ def discover():
 class Lab(Gtk.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title='Forest Generation Lab',
-                         default_width=1080, default_height=892)
+                         default_width=1080, default_height=968)
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.draft = None
         self.paths = [None]
@@ -106,6 +108,10 @@ class Lab(Gtk.ApplicationWindow):
         self.terrain = Gtk.DropDown.new_from_strings(['Auto terrain', 'Spline surface', 'Mounds'])
         self.terrain.connect('notify::selected', self.changed)
         self.panel.append(self.terrain)
+        number('wave', 'Wave (m)', 0, 2, .1, 0)
+        self.align = Gtk.CheckButton(label='Align grass to slope')
+        self.align.connect('toggled', self.changed)
+        self.panel.append(self.align)
         heading('Scene')
         number('seed', 'Seed', 0, 999999, 1, 42)
         number('wind', 'Wind strength', 0, 1, .05, .5)
@@ -166,6 +172,7 @@ class Lab(Gtk.ApplicationWindow):
                   for k, v in self.inputs.items()}
         frame, yaw = values.pop('frame'), values.pop('yaw')
         plot = Plot(species=self.species.get_selected(), detail=self.detail.get_selected(),
+                    align_grass=self.align.get_active(),
                     continuous=(None, True, False)[self.terrain.get_selected()], **values)
         target = self.paths[self.target.get_selected()]
         self.job(lambda: render(target, plot, yaw, frame), self.ready)

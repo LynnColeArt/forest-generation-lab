@@ -12,6 +12,27 @@ to try it without building the lab. Scrub frames 1–97 to see the wind.
 The scene contains five pines, four oaks and 64 tufts of grass, using
 3,937 points and 3,864 branches.
 
+## Animate the ground
+
+![A traveling wave lifts the grove while grass tilts with the slope](examples/wave.gif)
+
+[Open the editable wave project](examples/wave.stick) in
+[Stick Man with surface animation](https://github.com/LynnColeArt/stickman/commit/3e411740809d710f39013882df5a188fc25cf763).
+Use a source build that reads v9 projects. Scrub frames 1–97 or press Play.
+The GIF uses every second frame of the native MCP preview.
+
+Choose **Spline surface** with positive relief. Set **Wave (m)** to the
+vertical amplitude of the control lattice. The smoothed surface moves a
+little less. Enable **Align grass to slope** to tilt each tuft toward its
+local surface normal. The trees stay upright and wind runs independently.
+Both options default to off. The example uses Woodland, four trees, 52
+tufts, 1 m relief, a 1.6 m wave, 3.5 m spacing, wind 0.5 and seed 42.
+
+The lab sends 13 absolute lattices through `surface_key`. Stick Man blends
+them between keys and samples the same surface for all 56 attachments.
+Frames 1 and 97 match exactly. Keep the .stick project for playback.
+GLB export currently rejects animated lattices.
+
 ## Sculpt a planted surface
 
 | [Original grove](examples/spline.stick) | [After raising a hill](examples/spline-raised.stick) |

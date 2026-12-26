@@ -44,8 +44,9 @@ def session(workspace):
         request('initialize', dict(protocolVersion='2025-11-25', capabilities={},
                                    clientInfo=dict(name='Forest Generation Lab', version='0.1')))
         request('notifications/initialized', {}, True)
-        call.supports_surfaces = lambda: any(
-            tool['name'] == 'surface_sample' for tool in request('tools/list', {})['tools'])
+        catalog = {t['name']: t['inputSchema'] for t in request('tools/list', {})['tools']}
+        call.supports_surfaces = lambda: 'surface_sample' in catalog
+        call.surface_motion = 'frame' in catalog.get('surface_sample', {}).get('properties', {})
         yield call
 
 
