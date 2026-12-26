@@ -122,3 +122,40 @@ writes the GLB in order. Stick Man generates the mesh once and streams
 through a 64 KiB buffer into a temporary file before publishing it.
 Packing runs twice. Memory still scales with geometry, rig and animation
 data, and the 128 MiB file limit remains in effect.
+
+### Mesh generation and topology validation
+
+The next comparison alternated the streaming build and the new generator
+three times on the same wave scene. Each run used a fresh MCP process
+and the Make command above with GNU time format `%e %U %S %M`. The scene
+exports 300,706 vertices, 600,930 triangles and 13 morph targets.
+
+| Stick Man build | Peak RSS (KiB) | Wall time (s) | User + system CPU (s) | Median peak (MiB) |
+| --- | --- | --- | --- | ---: |
+| 0e059ee | 94884, 94832, 94872 | 2.67, 2.33, 2.85 | 1.46, 1.46, 1.46 | 92.6 |
+| e85ed82 | 78556, 78468, 78432 | 2.21, 2.53, 2.60 | 1.36, 1.38, 1.38 | 76.6 |
+
+Median peak RSS fell 17.3%. All six files matched the reference above.
+The machine was under load. Compare times within this table only. The
+wall-time ranges overlap, so these runs give limited evidence about speed.
+
+Separate CLI exports under GDB sampled Linux `/proc/PID/status` at the
+return from closed-shell validation. The process high-water mark through
+that point fell from 87,596 to 48,996 KiB (85.5 to 47.8 MiB). This includes
+mesh generation and any retries. It does not measure the validator alone.
+The later peak occurs during GLB packing, when the mesh, rig, animation
+metadata and morph scratch coexist.
+
+Stick Man checks the triangle budget before filling branch rings, frees
+junction and field storage earlier, and validates paired edges using
+sorted adjacency rows. It computes skin weights one vertex at a time.
+Release file exports use Zig's SMP allocator. Scoundrill Geometry 9536899
+remaps corners while writing and frees gathered positions and normals
+before packing skin weights.
+
+Single CLI runs also matched SHA-256 digests on all nine Stick Man example
+projects at the top of its examples directory plus hillside and specimen.
+Ten of these eleven runs used less peak memory. The small figure example
+went from 13,156 to 13,496 KiB.
+MCP exports of grove, spline, spline-raised and woodland also matched,
+bringing the total to 16 distinct projects including wave.
