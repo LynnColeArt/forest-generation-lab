@@ -121,3 +121,9 @@ class Planting:
                     op = dict(op, group=wrapper, child=name)
                 imports.append(op)
             yield imports
+
+
+def export_glb(source, output):
+    """Export a saved project in the current workspace through Stick Man."""
+    with session(Path.cwd()) as call:
+        call('model_export', path=source, output=output)

@@ -7,3 +7,6 @@ test: libgrove.so
 
 run: libgrove.so
 	python3 -B lab.py
+
+wave.glb: examples/wave.stick
+	python3 -B -c "from studio import export_glb; export_glb('$<', '$@')"

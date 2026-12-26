@@ -30,8 +30,21 @@ tufts, 1 m relief, a 1.6 m wave, 3.5 m spacing, wind 0.5 and seed 42.
 
 The lab sends 13 absolute lattices through `surface_key`. Stick Man blends
 them between keys and samples the same surface for all 56 attachments.
-Frames 1 and 97 match exactly. Keep the .stick project for playback.
-GLB export currently rejects animated lattices.
+Frames 1 and 97 match exactly. Keep the .stick project to edit the lattice.
+
+### Export the loop
+
+Use a Stick Man build with animated surface GLB export support. The earlier
+v9 build linked above supports editing and playback only. Run `make wave.glb`
+in this checkout to export the example through MCP. Remove the generated file
+first to rebuild it. For your own grove, open the project in Stick Man and
+choose **File → Export GLB**. The exporter uses the full keyed timeline by
+default. Choose a shorter range on the timeline to trim the clip.
+
+The exported grove uses 13 position and normal morph targets alongside
+joint animation for tree roots, tilting grass and wind. The full example
+is about 55 MiB. Viewers need support for sparse glTF morph targets and
+skinning.
 
 ## Sculpt a planted surface
 
