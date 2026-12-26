@@ -159,3 +159,28 @@ Ten of these eleven runs used less peak memory. The small figure example
 went from 13,156 to 13,496 KiB.
 MCP exports of grove, spline, spline-raised and woodland also matched,
 bringing the total to 16 distinct projects including wave.
+
+### GLB packing
+
+We alternated the same wave export three times per build, with a fresh
+Stick Man MCP process each time. Both builds used Zig 0.16.0 ReleaseFast.
+GNU time format `%e %U %S %M` recorded elapsed seconds, CPU seconds and
+peak RSS for the Make target above.
+
+| Stick Man build | Peak RSS (KiB) | Wall time (s) | User + system CPU (s) | Median peak (MiB) |
+| --- | --- | --- | --- | ---: |
+| e85ed82 | 78776, 78636, 78556 | 1.67, 2.10, 1.99 | 1.37, 1.37, 1.38 | 76.8 |
+| db7735c | 65652, 65552, 65588 | 1.61, 2.30, 1.69 | 1.31, 1.33, 1.33 | 64.1 |
+
+Median peak RSS fell 16.6%. Timing ranges overlap. All six outputs matched
+the 57,389,764-byte reference. SHA-256 comparisons also matched for grove,
+woodland and both spline scenes over MCP, and for hillside, specimen and
+the nine top-level Stick Man examples via CLI.
+
+Scoundrill Geometry 8f0b30a reads indexed attributes and sparse morphs in
+export order, reuses one vertex column for positions and normals, keeps
+joint transforms typed, and traverses linked influences separately for
+joints and weights. Dense morphs still need a gathered column. In a
+separate CLI run, Linux process high-water RSS was 56,772 KiB entering
+the packer and 64,068 KiB during skin packing. Those samples are from
+GDB breakpoints and exclude the MCP transport.
