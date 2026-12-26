@@ -99,3 +99,26 @@ file aside after each run so Make performs a fresh export.
 /usr/bin/time -f '%e %M' make -s wave.glb
 sha256sum wave.glb
 ```
+
+### Streaming GLB to disk
+
+We repeated the wave benchmark above with the same inputs and build
+settings. Each run started a fresh MCP process. The table reports peak
+resident memory from GNU time and elapsed time for the full Make target.
+
+| Stick Man build | Peak RSS per run (KiB) | Wall time per run (s) | Median peak (MiB) |
+| --- | --- | --- | ---: |
+| eab5c0c | 195696, 195528, 195744 | 1.06, 0.98, 0.92 | 191.1 |
+| 0e059ee | 94964, 95060, 94808 | 1.01, 1.18, 1.21 | 92.7 |
+
+Streaming reduced median peak RSS by 51.5%. Median elapsed time rose
+from 0.98 s to 1.18 s in this three-run sample. All six files matched
+the 57,389,764-byte reference above byte for byte. The two builds also
+produced matching SHA-256 digests for grove, spline, spline-raised and
+woodland.
+
+Scoundrill Geometry c401440 measures the JSON and binary layout, then
+writes the GLB in order. Stick Man generates the mesh once and streams
+through a 64 KiB buffer into a temporary file before publishing it.
+Packing runs twice. Memory still scales with geometry, rig and animation
+data, and the 128 MiB file limit remains in effect.
