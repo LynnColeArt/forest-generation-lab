@@ -70,3 +70,32 @@ python3 bench.py --trees 2 --grass 40 --detail 3 --output study
 Detail indices 0 through 3 follow the table order. The direct option
 replays the original unbatched transport. The output option writes
 study.png and study.stick.json. Use a fresh stem for each run.
+
+## Animated GLB export
+
+The [wave project](examples/wave.stick) has 300,706 exported vertices,
+including 4,225 terrain vertices. It uses 13 surface targets. Each run
+starts a fresh local MCP server, loads the saved project and writes the
+entire GLB. Measurements include startup and file output. These are
+separate from the geometry and preview measurements above.
+
+| Stick Man build | Peak RSS per run (KiB) | Wall time per run (s) | Median peak (MiB) |
+| --- | --- | --- | ---: |
+| 7bb0d81 | 2206328, 2206888, 2206636 | 2.69, 2.57, 2.66 | 2154.9 |
+| eab5c0c | 195796, 195556, 195604 | 1.00, 0.93, 0.92 | 191.0 |
+
+The optimized build retained only the terrain portion of each morph
+and wrote mesh metadata directly from typed arrays. Median peak RSS fell
+91.1%. Median wall time went from 2.66 s to 0.93 s. All six outputs
+matched the reference GLB byte for byte (57,389,764 bytes, SHA-256
+`47f4341cf8c5b43a018aed535c733d78bf1f08dbb75e2a04d203eeb007eec1b2`).
+
+Both binaries used Zig 0.16.0 ReleaseFast on Linux, Ryzen 5 5600X.
+To reproduce, set `STICK_MAN` to each executable in turn and run the
+following from the lab checkout with no existing `wave.glb`. Move the
+file aside after each run so Make performs a fresh export.
+
+```sh
+/usr/bin/time -f '%e %M' make -s wave.glb
+sha256sum wave.glb
+```
